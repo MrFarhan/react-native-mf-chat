@@ -4,18 +4,24 @@ import {
   I18nManager,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
+  KeyboardAvoidingView,
 } from 'react-native';
 import dayjs from 'dayjs';
 import { FlashList, ListRenderItemInfo } from '@shopify/flash-list';
 import type { FlashListRef } from '@shopify/flash-list';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { MfMessage, MfUser } from '../types/chat';
 
-/** Public props for the chat UI (controlled). */
+/** Controlled chat props. */
+
+const isIOS = Platform.OS === 'ios';
+
 export interface MfChatProps {
   me: MfUser;
   messages: MfMessage[];
@@ -23,16 +29,12 @@ export interface MfChatProps {
   onLoadEarlier?: () => void;
   formatTime?: (ts: number) => string;
   autoScrollOnSend?: boolean; // default true
-  topLoadThreshold?: number; // px from top to trigger load (default 24)
-  bottomProximity?: number; // px considered "near bottom" (default 80)
+  topLoadThreshold?: number; // default 24
+  bottomProximity?: number; // default 80
+  /** e.g., React Navigation header height for iOS KAV. Default 0. */
+  keyboardOffset?: number;
 }
 
-/**
- * High-performance chat with FlashList:
- * - Oldest → newest (no inverted quirks)
- * - Day headers
- * - Bottom anchoring when the user is already near bottom
- */
 export default function MfChat({
   me,
   messages,
@@ -42,18 +44,21 @@ export default function MfChat({
   autoScrollOnSend = true,
   topLoadThreshold = 24,
   bottomProximity = 80,
+  keyboardOffset = 0,
 }: MfChatProps): JSX.Element {
+  const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
+  const [composerH, setComposerH] = useState<number>(48); // measured; used to space list bottom
 
-  // Render oldest → newest (bottom grows naturally).
+  // Oldest → newest for natural bottom growth (no inverted quirks).
   const data = useMemo(
     () => [...messages].sort((a, b) => a.createdAt - b.createdAt),
     [messages],
   );
 
   const listRef = useRef<FlashListRef<MfMessage>>(null);
-  const atBottomRef = useRef<boolean>(true);
-  const loadGuardRef = useRef<number>(0);
+  const atBottomRef = useRef(true);
+  const loadGuardRef = useRef(0);
 
   const isSameDay = (a?: MfMessage, b?: MfMessage) =>
     !!a && !!b && dayjs(a.createdAt).isSame(b.createdAt, 'day');
@@ -119,7 +124,7 @@ export default function MfChat({
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
 
-      // Near top → load earlier (throttled).
+      // Near top → load earlier (throttled)
       if (
         onLoadEarlier &&
         contentOffset.y <= topLoadThreshold &&
@@ -129,7 +134,7 @@ export default function MfChat({
         onLoadEarlier();
       }
 
-      // Track near-bottom for auto-scroll decisions.
+      // Track near-bottom for auto-scroll decisions
       const distanceFromBottom =
         contentSize.height - (contentOffset.y + layoutMeasurement.height);
       atBottomRef.current = distanceFromBottom <= bottomProximity;
@@ -147,6 +152,9 @@ export default function MfChat({
     }
   }, [draft, onSend, autoScrollOnSend, scrollToBottom]);
 
+  // iOS: move ONLY the composer with the keyboard; list stays put.
+  const kavBehavior = Platform.OS === 'ios' ? 'position' : undefined;
+
   return (
     <View style={styles.container}>
       <FlashList
@@ -154,39 +162,58 @@ export default function MfChat({
         data={data}
         renderItem={renderItem}
         keyExtractor={m => m.id}
+        // Keep static container padding (no dynamic paddingBottom here)
         contentContainerStyle={styles.listContent}
+        // iOS: disable automatic insets that cause unexpected spacing
+        contentInsetAdjustmentBehavior="never"
+        // Use a dynamic footer spacer equal to the measured composer height
+        ListFooterComponent={<View style={{ height: composerH }} />}
+        extraData={composerH}
         onScroll={handleScroll}
         scrollEventThrottle={16}
-        ListFooterComponent={<View style={{ height: 8 }} />}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       />
 
-      <View style={styles.composer}>
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          placeholder="Message"
-          placeholderTextColor="#90a4ae"
-          multiline
-          style={styles.input}
-          textAlignVertical="center"
-          returnKeyType="send"
-          onSubmitEditing={handleSend}
-        />
-        <TouchableOpacity
-          onPress={handleSend}
-          activeOpacity={0.85}
-          style={styles.sendBtn}
+      {/* Only the composer is lifted by the keyboard on iOS */}
+      <KeyboardAvoidingView
+        behavior={kavBehavior}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? keyboardOffset : 0}
+      >
+        <View
+          style={[
+            styles.composer,
+            // safe-area for home indicator when keyboard is hidden
+            { paddingBottom: !isIOS ? 10 + insets.bottom : insets.bottom - 10 },
+          ]}
+          onLayout={e => setComposerH(Math.ceil(e.nativeEvent.layout.height))}
         >
-          <Text style={styles.sendText}>Send</Text>
-        </TouchableOpacity>
-      </View>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            placeholder="Message"
+            placeholderTextColor="#90a4ae"
+            multiline
+            scrollEnabled
+            style={styles.input}
+            textAlignVertical="center"
+            returnKeyType="send"
+            onSubmitEditing={handleSend}
+          />
+          <TouchableOpacity
+            onPress={handleSend}
+            activeOpacity={0.85}
+            style={styles.sendBtn}
+          >
+            <Text style={styles.sendText}>Send</Text>
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }
 
 /* =============================== Styles =============================== */
-
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0b0e14' },
   listContent: { paddingVertical: 12, paddingHorizontal: 10 },
@@ -228,16 +255,21 @@ const styles = StyleSheet.create({
     flexDirection: I18nManager.isRTL ? 'row-reverse' : 'row',
     alignItems: 'flex-end',
     gap: 8,
-    padding: 10,
+    paddingHorizontal: 10,
+    paddingTop: 10,
     borderTopWidth: 1,
     borderColor: '#1f2937',
     backgroundColor: '#0f1420',
   },
   input: {
     flex: 1,
-    minHeight: 40,
+    minHeight: isIOS ? 36 : 40,
     maxHeight: 120,
-    padding: 10,
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 10,
+    fontSize: 16,
+    lineHeight: isIOS ? 20 : 22,
     color: '#e6edf3',
     backgroundColor: '#0c1220',
     borderRadius: 12,
@@ -245,8 +277,9 @@ const styles = StyleSheet.create({
     borderColor: '#1f2937',
   },
   sendBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    height: isIOS ? 36 : 40,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
     backgroundColor: '#7c3aed',
     borderRadius: 12,
   },

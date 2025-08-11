@@ -3,6 +3,7 @@ import { SafeAreaView, StyleSheet } from 'react-native';
 import { nanoid } from 'nanoid/non-secure';
 import MfChat from '../components/MfChat';
 import type { MfMessage, MfUser } from '../types/chat';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
  * Demo screen:
@@ -42,9 +43,9 @@ export default function ChatScreen(): JSX.Element {
         text,
         createdAt: Date.now(),
         user: me,
-        status: 'sending',
+        status: 'sent',
       };
-      upsert(optimistic);
+      //   upsert(optimistic);
 
       // Simulate server ACK
       setTimeout(() => {
@@ -81,6 +82,8 @@ export default function ChatScreen(): JSX.Element {
     setPage(p => p + 1);
   }, [me, bot, page]);
 
+  const insets = useSafeAreaInsets();
+
   return (
     <SafeAreaView style={styles.container}>
       <MfChat
@@ -88,6 +91,7 @@ export default function ChatScreen(): JSX.Element {
         messages={messages}
         onSend={onSend}
         onLoadEarlier={onLoadEarlier}
+        keyboardOffset={insets.top}
       />
     </SafeAreaView>
   );
