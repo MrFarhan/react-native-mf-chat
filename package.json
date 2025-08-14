@@ -1,7 +1,18 @@
 {
-  "name": "ReactNativeMfChat",
+  "name": "react-native-mf-chat",
   "version": "0.0.1",
-  "private": true,
+  "description": "Better chat UI for React Native.",
+  "react-native": "src/index.ts",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "files": [
+    "src/index.ts",
+    "src/components",
+    "src/types",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
   "scripts": {
     "android": "react-native run-android",
     "ios": "react-native run-ios",

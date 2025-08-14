@@ -1,4 +1,3 @@
-// src/components/MfChat.tsx
 import React, { JSX, useCallback, useMemo, useRef, useState } from 'react';
 import {
   I18nManager,
